@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package mapreduce;
+
+option go_package = "github.com/777yash/Distributed-MapReduce-Mini-Clone";
+
+
+enum TaskType {
+    MAP    = 0;
+    REDUCE = 1;
+}
+
+enum TaskStatus {
+    IDLE        = 0;
+    IN_PROGRESS = 1;
+    COMPLETED   = 2;
+    FAILED      = 3;
+}
+
+enum JobStatus {
+    PENDING   = 0;
+    RUNNING   = 1;
+    JOB_COMPLETED = 2;
+    JOB_FAILED    = 3;
+}
+
+message Task {
+    string     task_id          = 1;
+    string     job_id           = 2;
+    TaskType   type             = 3;
+    TaskStatus status           = 4;
+    string     input_file       = 5;
+    string     output_file      = 6;
+    int32      partition_number = 7;
+    int32      num_reducers     = 8;
+    string     assigned_worker  = 9;
+    int32      retry_count      = 10;
+}
+
+message Job {
+    string    job_id           = 1;
+    JobStatus status           = 2;
+    repeated string input_files = 3;
+    string    output_directory = 4;
+    int32     num_mappers      = 5;
+    int32     num_reducers     = 6;
+    string    job_type         = 7;
+    string    submitted_at     = 8;
+    string    completed_at     = 9;
+}
+
+message KeyValuePair {
+    string key   = 1;
+    string value = 2;
+}
+
+// SubmitJob RPC messages
+message SubmitJobRequest {
+    repeated string input_files  = 1;
+    int32           num_reducers = 2;
+    string          job_type     = 3;
+}
+
+message SubmitJobResponse {
+    string job_id  = 1;
+    bool   success = 2;
+    string message = 3;
+}
+
+// GetJobStatus RPC messages
+message GetJobStatusRequest {
+    string job_id = 1;
+}
+
+message GetJobStatusResponse {
+    string    job_id             = 1;
+    JobStatus status             = 2;
+    int32     total_map_tasks    = 3;
+    int32     completed_map_tasks = 4;
+    int32     total_reduce_tasks  = 5;
+    int32     completed_reduce_tasks = 6;
+    string    message            = 7;
+    repeated string output_files = 8;
+}
+
+// RequestTask RPC messages
+message RequestTaskRequest {
+    string worker_id = 1;
+    string address   = 2;
+}
+
+message RequestTaskResponse {
+    bool   has_task  = 1;
+    Task   task      = 2;
+    string message   = 3;
+}
+
+// ReportTask RPC messages
+message ReportTaskRequest {
+    string     task_id   = 1;
+    string     job_id    = 2;
+    string     worker_id = 3;
+    TaskStatus status    = 4;
+    string     message   = 5;
+    repeated string output_files = 6;
+}
+
+message ReportTaskResponse {
+    bool   acknowledged = 1;
+    string message      = 2;
+}
+
+// RegisterWorker RPC messages
+message RegisterWorkerRequest {
+    string worker_id = 1;
+    string address   = 2;
+}
+
+message RegisterWorkerResponse {
+    bool   success = 1;
+    string message = 2;
+}
+
+service MapReduceService {
+
+    // Client submits a new job
+    rpc SubmitJob (SubmitJobRequest) returns (SubmitJobResponse);
+
+    // Client checks on a running job
+    rpc GetJobStatus (GetJobStatusRequest) returns (GetJobStatusResponse);
+
+    // Worker registers itself when it starts up
+    rpc RegisterWorker (RegisterWorkerRequest) returns (RegisterWorkerResponse);
+
+    // Worker asks coordinator for a task to work on
+    rpc RequestTask (RequestTaskRequest) returns (RequestTaskResponse);
+
+    // Worker tells coordinator it finished a task
+    rpc ReportTask (ReportTaskRequest) returns (ReportTaskResponse);
+}
