@@ -35,6 +35,7 @@ message Task {
     int32      num_reducers     = 8;
     string     assigned_worker  = 9;
     int32      retry_count      = 10;
+    string     job_type         = 11;
 }
 
 message Job {

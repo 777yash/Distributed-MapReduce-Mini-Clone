@@ -14,7 +14,6 @@ import (
 type Config struct {
 	workerID           string
 	coordinatorAddress string
-	jobType            string
 	port               string
 }
 
@@ -29,12 +28,6 @@ func parseFlags() Config {
 		"coordinator",
 		"localhost:8080",
 		"address of the coordinator gRPC server (host:port)",
-	)
-
-	jobType := flag.String(
-		"job-type",
-		"wordcount",
-		"type of job this worker handles (wordcount or invertedindex)",
 	)
 
 	port := flag.String(
@@ -53,7 +46,6 @@ func parseFlags() Config {
 	return Config{
 		workerID:           id,
 		coordinatorAddress: *coordinatorAddress,
-		jobType:            *jobType,
 		port:               *port,
 	}
 }
@@ -68,21 +60,12 @@ func generateWorkerID() string {
 	return id
 }
 
-func loadJobFunctions(jobType string) (MapFunc, ReduceFunc, error) {
-	switch jobType {
-	case "wordcount":
-		mapFn, reduceFn := jobs.GetWordCountFuncs()
-		shared.LogInfo("WORKER", "loaded wordcount job functions")
-		return mapFn, reduceFn, nil
+func registerAllJobs(worker *Worker) {
+	mapFn, reduceFn := jobs.GetWordCountFuncs()
+	worker.RegisterJob("wordcount", mapFn, reduceFn)
 
-	case "invertedindex":
-		mapFn, reduceFn := jobs.GetInvertedIndexFuncs()
-		shared.LogInfo("WORKER", "loaded invertedindex job functions")
-		return mapFn, reduceFn, nil
-
-	default:
-		return nil, nil, fmt.Errorf("unknown job type: %s (supported: wordcount, invertedindex)", jobType)
-	}
+	mapFn, reduceFn = jobs.GetInvertedIndexFuncs()
+	worker.RegisterJob("invertedindex", mapFn, reduceFn)
 }
 
 func main() {
@@ -90,20 +73,13 @@ func main() {
 
 	shared.LogInfo(config.workerID, "worker starting up")
 	shared.LogInfo(config.workerID, "coordinator address: %s", config.coordinatorAddress)
-	shared.LogInfo(config.workerID, "job type: %s", config.jobType)
-
-	mapFn, reduceFn, err := loadJobFunctions(config.jobType)
-	if err != nil {
-		shared.LogError(config.workerID, "failed to load job functions: %v", err)
-		os.Exit(1)
-	}
 
 	worker := NewWorker(
-		config.workerID,
-		config.coordinatorAddress,
-		mapFn,
-		reduceFn,
-	)
+        config.workerID,
+        config.coordinatorAddress,
+    )
+
+    registerAllJobs(worker)
 
 	if err := worker.Connect(); err != nil {
 		shared.LogError(config.workerID, "failed to connect to coordinator: %v", err)
@@ -130,8 +106,6 @@ func main() {
 	select {
 	case <-quit:
 		shared.LogInfo(config.workerID, "received shutdown signal, stopping")
-		worker.Disconnect()
-
 	case <-done:
 		shared.LogInfo(config.workerID, "work loop finished, all tasks complete")
 	}

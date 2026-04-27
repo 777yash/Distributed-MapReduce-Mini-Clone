@@ -7,12 +7,11 @@
 package Distributed_MapReduce_Mini_Clone
 
 import (
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
-
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
 
 const (
@@ -184,6 +183,7 @@ type Task struct {
 	NumReducers     int32                  `protobuf:"varint,8,opt,name=num_reducers,json=numReducers,proto3" json:"num_reducers,omitempty"`
 	AssignedWorker  string                 `protobuf:"bytes,9,opt,name=assigned_worker,json=assignedWorker,proto3" json:"assigned_worker,omitempty"`
 	RetryCount      int32                  `protobuf:"varint,10,opt,name=retry_count,json=retryCount,proto3" json:"retry_count,omitempty"`
+	JobType         string                 `protobuf:"bytes,11,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -286,6 +286,13 @@ func (x *Task) GetRetryCount() int32 {
 		return x.RetryCount
 	}
 	return 0
+}
+
+func (x *Task) GetJobType() string {
+	if x != nil {
+		return x.JobType
+	}
+	return ""
 }
 
 type Job struct {
@@ -1073,7 +1080,7 @@ var File_proto_mapreduce_proto protoreflect.FileDescriptor
 
 const file_proto_mapreduce_proto_rawDesc = "" +
 	"\n" +
-	"\x15proto/mapreduce.proto\x12\tmapreduce\"\xe6\x02\n" +
+	"\x15proto/mapreduce.proto\x12\tmapreduce\"\x81\x03\n" +
 	"\x04Task\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12'\n" +
@@ -1088,7 +1095,8 @@ const file_proto_mapreduce_proto_rawDesc = "" +
 	"\x0fassigned_worker\x18\t \x01(\tR\x0eassignedWorker\x12\x1f\n" +
 	"\vretry_count\x18\n" +
 	" \x01(\x05R\n" +
-	"retryCount\"\xbb\x02\n" +
+	"retryCount\x12\x19\n" +
+	"\bjob_type\x18\v \x01(\tR\ajobType\"\xbb\x02\n" +
 	"\x03Job\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12,\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x14.mapreduce.JobStatusR\x06status\x12\x1f\n" +

@@ -1,0 +1,107 @@
+version: "3.8"
+
+networks:
+  mapreduce-network:
+    driver: bridge
+
+volumes:
+  mapreduce-data:
+    driver: local
+
+services:
+
+  coordinator:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.coordinator
+    container_name: mapreduce-coordinator
+    networks:
+      - mapreduce-network
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./intermediate:/app/intermediate
+    command: ["--port", "8080"]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  worker-1:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: mapreduce-worker-1
+    networks:
+      - mapreduce-network
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./intermediate:/app/intermediate
+    environment:
+      - COORDINATOR_ADDRESS=coordinator:8080
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: on-failure
+
+  worker-2:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: mapreduce-worker-2
+    networks:
+      - mapreduce-network
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./intermediate:/app/intermediate
+    environment:
+      - COORDINATOR_ADDRESS=coordinator:8080
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: on-failure
+
+  worker-3:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: mapreduce-worker-3
+    networks:
+      - mapreduce-network
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./intermediate:/app/intermediate
+    environment:
+      - COORDINATOR_ADDRESS=coordinator:8080
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    restart: on-failure
+
+  client:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    container_name: mapreduce-client
+    networks:
+      - mapreduce-network
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+    environment:
+      - COORDINATOR_ADDRESS=coordinator:8080
+      - JOB_TYPE=wordcount
+      - NUM_REDUCERS=3
+      - INPUT_DIR=/app/data/input
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    profiles:
+      - client

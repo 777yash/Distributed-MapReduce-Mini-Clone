@@ -1,0 +1,26 @@
+FROM golang:1.25-alpine AS builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+
+RUN go mod download
+
+COPY . .
+
+RUN go build -o client ./client/...
+
+FROM alpine:latest
+
+RUN apk --no-cache add ca-certificates tzdata
+
+WORKDIR /app
+
+COPY --from=builder /app/client .
+
+ENV COORDINATOR_ADDRESS=coordinator:8080
+ENV JOB_TYPE=wordcount
+ENV NUM_REDUCERS=3
+ENV INPUT_DIR=/data/input
+
+ENTRYPOINT ["sh", "-c", "./client --coordinator ${COORDINATOR_ADDRESS} --input ${INPUT_DIR} --job-type ${JOB_TYPE} --reducers ${NUM_REDUCERS}"]

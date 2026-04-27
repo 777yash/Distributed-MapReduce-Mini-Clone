@@ -57,6 +57,7 @@ func (c *Coordinator) SubmitJob(ctx context.Context, req *pb.SubmitJobRequest) (
 			InputFile:       inputFile,
 			PartitionNumber: i,
 			NumReducers:     int(req.NumReducers),
+			JobType:         req.JobType,        
 		}
 		job.MapTasks = append(job.MapTasks, task)
 		c.taskQueue = append(c.taskQueue, task)
@@ -71,6 +72,7 @@ func (c *Coordinator) SubmitJob(ctx context.Context, req *pb.SubmitJobRequest) (
 			PartitionNumber: i,
 			NumReducers:     int(req.NumReducers),
 			OutputFile:      shared.OutputFileName(jobID, i),
+			JobType:         req.JobType,
 		}
 		job.ReduceTasks = append(job.ReduceTasks, task)
 	}
@@ -165,8 +167,6 @@ func (c *Coordinator) RequestTask(ctx context.Context, req *pb.RequestTaskReques
 		worker.Status = "idle"
 	}
 
-	allMapsDone := c.allMapTasksCompleted()
-
 	var selectedTask *shared.Task
 
 	for i, task := range c.taskQueue {
@@ -177,7 +177,7 @@ func (c *Coordinator) RequestTask(ctx context.Context, req *pb.RequestTaskReques
 		}
 	}
 
-	if selectedTask == nil && allMapsDone {
+	if selectedTask == nil {
 		for i, task := range c.taskQueue {
 			if task.Type == shared.ReduceTask && task.Status == shared.TaskIdle {
 				selectedTask = task
@@ -188,12 +188,6 @@ func (c *Coordinator) RequestTask(ctx context.Context, req *pb.RequestTaskReques
 	}
 
 	if selectedTask == nil {
-        if len(c.jobs) > 0 && allMapsDone && c.allReduceTasksCompleted() {
-            return &pb.RequestTaskResponse{
-                HasTask: false,
-                Message: "all tasks completed",
-            }, nil
-        }
         return &pb.RequestTaskResponse{
             HasTask: false,
             Message: "no tasks available right now",
@@ -229,6 +223,7 @@ func (c *Coordinator) RequestTask(ctx context.Context, req *pb.RequestTaskReques
 		NumReducers:     int32(selectedTask.NumReducers),
 		AssignedWorker:  selectedTask.AssignedWorker,
 		RetryCount:      int32(selectedTask.RetryCount),
+		JobType:         selectedTask.JobType,
 	}
 
 	return &pb.RequestTaskResponse{
@@ -278,6 +273,11 @@ func (c *Coordinator) ReportTask(ctx context.Context, req *pb.ReportTaskRequest)
 	if foundTask.AssignedWorker != req.WorkerId {
 		shared.LogInfo("COORDINATOR", "ignoring late report from worker %s for task %s (reassigned)",
 			req.WorkerId, req.TaskId)
+		if worker, exists := c.workers[req.WorkerId]; exists {
+			worker.Status = "idle"
+			worker.CurrentTask = ""
+			worker.LastSeen = time.Now()
+		}
 		return &pb.ReportTaskResponse{
 			Acknowledged: false,
 			Message:      "task was reassigned to another worker",
@@ -323,48 +323,23 @@ func (c *Coordinator) ReportTask(ctx context.Context, req *pb.ReportTaskRequest)
 	}, nil
 }
 
-func (c *Coordinator) allMapTasksCompleted() bool {
-	if len(c.jobs) == 0 {
-		return false
-	}
-	for _, job := range c.jobs {
-		for _, task := range job.MapTasks {
-			if task.Status != shared.TaskCompleted {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func (c *Coordinator) allReduceTasksCompleted() bool {
-	if len(c.jobs) == 0 {
-		return false
-	}
-	for _, job := range c.jobs {
-		for _, task := range job.ReduceTasks {
-			if task.Status != shared.TaskCompleted {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func (c *Coordinator) checkAndUnlockReduceTasks(job *shared.Job) {
+	if job.ReduceUnlocked {
+		return
+	}
+
 	for _, task := range job.MapTasks {
 		if task.Status != shared.TaskCompleted {
 			return
 		}
 	}
 
+	job.ReduceUnlocked = true
 	shared.LogInfo("COORDINATOR", "all map tasks complete for job %s, unlocking reduce tasks",
 		job.JobID)
 
 	for _, reduceTask := range job.ReduceTasks {
-		if reduceTask.Status == shared.TaskIdle {
-			c.taskQueue = append(c.taskQueue, reduceTask)
-		}
+		c.taskQueue = append(c.taskQueue, reduceTask)
 	}
 }
 

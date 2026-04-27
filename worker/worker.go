@@ -19,22 +19,34 @@ type MapFunc func(filename string, content string) []shared.KeyValue
 
 type ReduceFunc func(key string, values []string) string
 
+type JobFunctions struct {
+	MapFn    MapFunc
+	ReduceFn ReduceFunc
+}
+
 type Worker struct {
 	workerID           string
 	coordinatorAddress string
-	mapFunc            MapFunc
-	reduceFunc         ReduceFunc
+	address            string
+	jobRegistry        map[string]JobFunctions
 	client             pb.MapReduceServiceClient
 	connection         *grpc.ClientConn
 }
 
-func NewWorker(workerID string, coordinatorAddress string, mapFn MapFunc, reduceFn ReduceFunc) *Worker {
+func NewWorker(workerID string, coordinatorAddress string) *Worker {
 	return &Worker{
 		workerID:           workerID,
 		coordinatorAddress: coordinatorAddress,
-		mapFunc:            mapFn,
-		reduceFunc:         reduceFn,
+		jobRegistry:        make(map[string]JobFunctions),
 	}
+}
+
+func (w *Worker) RegisterJob(jobType string, mapFn MapFunc, reduceFn ReduceFunc) {
+	w.jobRegistry[jobType] = JobFunctions{
+		MapFn:    mapFn,
+		ReduceFn: reduceFn,
+	}
+	shared.LogInfo(w.workerID, "registered job type: %s", jobType)
 }
 
 func (w *Worker) Connect() error {
@@ -79,6 +91,7 @@ func (w *Worker) Register(address string) error {
 		return fmt.Errorf("coordinator rejected registration: %s", resp.Message)
 	}
 
+	w.address = address
 	shared.LogInfo(w.workerID, "registered with coordinator: %s", resp.Message)
 	return nil
 }
@@ -98,11 +111,6 @@ func (w *Worker) Run() {
 			shared.LogDebug(w.workerID, "no tasks available, waiting...")
 			time.Sleep(3 * time.Second)
 			continue
-		}
-
-		if task.TaskId == "done" {
-			shared.LogInfo(w.workerID, "coordinator says all tasks are done, shutting down")
-			return
 		}
 
 		shared.LogInfo(w.workerID, "received task %s of type %v", task.TaskId, task.Type)
@@ -133,16 +141,13 @@ func (w *Worker) requestTask() (*pb.Task, error) {
 
 	resp, err := w.client.RequestTask(ctx, &pb.RequestTaskRequest{
 		WorkerId: w.workerID,
-		Address:  w.coordinatorAddress,
+		Address:  w.address,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("RequestTask RPC failed: %w", err)
 	}
 
 	if !resp.HasTask {
-		if resp.Message == "all tasks completed" {
-			return &pb.Task{TaskId: "done"}, nil
-		}
 		return nil, nil
 	}
 
@@ -161,7 +166,12 @@ func (w *Worker) executeMapTask(task *pb.Task) error {
 	shared.LogInfo(w.workerID, "running map function on %s (%d bytes)",
 		task.InputFile, len(content))
 
-	kvPairs := w.mapFunc(task.InputFile, content)
+	jobFns, ok := w.jobRegistry[task.JobType]
+    if !ok {
+        return fmt.Errorf("no functions registered for job type: %s", task.JobType)
+    }
+
+    kvPairs := jobFns.MapFn(task.InputFile, content)
 
 	shared.LogInfo(w.workerID, "map function produced %d key-value pairs", len(kvPairs))
 
@@ -219,13 +229,18 @@ func (w *Worker) executeReduceTask(task *pb.Task) error {
 
 	groups := shared.GroupByKey(allPairs)
 
-	shared.LogInfo(w.workerID, "grouped into %d unique keys", len(groups))
+    shared.LogInfo(w.workerID, "grouped into %d unique keys", len(groups))
 
-	outputFile := shared.OutputFileName(task.JobId, int(task.PartitionNumber))
+    jobFns, ok := w.jobRegistry[task.JobType]
+    if !ok {
+        return fmt.Errorf("no functions registered for job type: %s", task.JobType)
+    }
 
-	if err := w.writeReduceOutput(outputFile, groups); err != nil {
-		return fmt.Errorf("failed to write reduce output: %w", err)
-	}
+    outputFile := shared.OutputFileName(task.JobId, int(task.PartitionNumber))
+
+    if err := w.writeReduceOutput(outputFile, groups, jobFns.ReduceFn); err != nil {
+        return fmt.Errorf("failed to write reduce output %s: %w", outputFile, err)
+    }
 
 	shared.LogInfo(w.workerID, "reduce task %s complete, output at %s",
 		task.TaskId, outputFile)
@@ -263,7 +278,7 @@ func (w *Worker) collectIntermediateFiles(task *pb.Task) ([]shared.KeyValue, err
 	return allPairs, nil
 }
 
-func (w *Worker) writeReduceOutput(outputFile string, groups map[string][]string) error {
+func (w *Worker) writeReduceOutput(outputFile string, groups map[string][]string, reduceFn ReduceFunc) error {
 	dir := filepath.Dir(outputFile)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("failed to create output directory %s: %w", dir, err)
@@ -276,7 +291,7 @@ func (w *Worker) writeReduceOutput(outputFile string, groups map[string][]string
 	defer file.Close()
 
 	for key, values := range groups {
-		result := w.reduceFunc(key, values)
+		result := reduceFn(key, values)
 		line := fmt.Sprintf("%s\t%s\n", key, result)
 		if _, err := file.WriteString(line); err != nil {
 			return fmt.Errorf("failed to write to output file: %w", err)

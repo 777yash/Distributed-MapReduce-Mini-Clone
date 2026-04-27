@@ -44,6 +44,7 @@ type Task struct {
 	AssignedWorker  string
 	StartTime       time.Time
 	RetryCount 		int	
+	JobType         string 
 }
 
 type Job struct{
@@ -58,6 +59,7 @@ type Job struct{
     SubmittedAt     time.Time
     CompletedAt     time.Time
     JobType         string
+    ReduceUnlocked  bool
 }
 
 
